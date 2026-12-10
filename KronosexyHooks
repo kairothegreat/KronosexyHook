@@ -1,7 +1,8 @@
 --[[
     Murderer Vs Sheriff Duels — ESP
-    v2.9  Kronosexy Hook  |  plain shell
-    UI toggle: RightShift
+    v3.0  Kronosexy Hook  |  device picker build
+    on execute: pick PC or Mobile, the matching build loads
+    UI toggle: RightShift (PC) / floating K button (Mobile)
     made for Panda.
 ]]
 
@@ -27,6 +28,274 @@ end
 local function alive()
     return ENV == nil or ENV.KronosexyGen == GEN
 end
+
+--------------------------------------------------------------------------------
+-- device picker  |  choose the build: PC or Mobile
+--------------------------------------------------------------------------------
+
+local DEVICE
+local MOBILE = false
+
+do
+    local PL_W, PL_H = 432, 250
+    local ACCENT = Color3.fromRGB(139, 123, 255)
+    local BG     = Color3.fromRGB(15, 15, 19)
+    local FIELD  = Color3.fromRGB(22, 22, 28)
+    local LINE   = Color3.fromRGB(34, 34, 41)
+    local TEXT   = Color3.fromRGB(232, 232, 238)
+    local MUTE   = Color3.fromRGB(134, 134, 144)
+    local DIM    = Color3.fromRGB(90, 90, 99)
+
+    local TS = game:GetService("TweenService")
+
+    local function mk(class, props, parent)
+        local o = Instance.new(class)
+        for k, v in pairs(props) do o[k] = v end
+        o.Parent = parent
+        return o
+    end
+
+    local function pickFont(names)
+        for _, name in ipairs(names) do
+            local ok, face = pcall(function() return Enum.Font[name] end)
+            if ok and face then return face end
+        end
+        return Enum.Font.Gotham
+    end
+
+    local FONT      = pickFont({ "BuilderSansMedium", "GothamMedium", "Gotham" })
+    local FONT_BOLD = pickFont({ "BuilderSansBold",   "GothamBold",   "Gotham" })
+
+    local pickMount = nil
+    if LocalPlayer then
+        pickMount = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+            or LocalPlayer:WaitForChild("PlayerGui", 5)
+    end
+    if not pickMount then
+        local okApi, hui = pcall(function() return gethui() end)
+        if okApi and typeof(hui) == "Instance" then pickMount = hui end
+    end
+    pickMount = pickMount or game:GetService("CoreGui")
+
+    -- drop anything left by a previous execution, picker included
+    for _, parent in ipairs({ pickMount, game:GetService("CoreGui") }) do
+        if parent then
+            for _, guiName in ipairs({ "KronosexyLoader", "MVSD_ESP", "KronosexyHook" }) do
+                local old = parent:FindFirstChild(guiName)
+                if old then old:Destroy() end
+            end
+        end
+    end
+
+    local touchOnly = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+    local sh = Instance.new("ScreenGui")
+    sh.Name           = "KronosexyLoader"
+    sh.ResetOnSpawn   = false
+    sh.IgnoreGuiInset = true
+    sh.DisplayOrder   = 9999
+    sh.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+    sh.Parent         = pickMount
+
+    local scrim = mk("TextButton", {
+        Size = UDim2.fromScale(1, 1),
+        BackgroundColor3 = Color3.new(0, 0, 0),
+        BackgroundTransparency = 0.5,
+        Text = "",
+        AutoButtonColor = false,
+    }, sh)
+
+    local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+    local fit = math.clamp(math.min(vp.X / (PL_W + 60), vp.Y / (PL_H + 60)), 0.68, 1)
+
+    local card = mk("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position    = UDim2.fromScale(0.5, 0.5),
+        Size        = UDim2.fromOffset(PL_W, PL_H),
+        BackgroundColor3 = BG,
+        BorderSizePixel = 0,
+    }, sh)
+    mk("UICorner", { CornerRadius = UDim.new(0, 10) }, card)
+    mk("UIStroke", {
+        Color = LINE,
+        Thickness = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+    }, card)
+
+    local fitScale = mk("UIScale", { Scale = fit }, card)
+
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(20, 14),
+        Size     = UDim2.fromOffset(PL_W - 40, 24),
+        Font     = FONT_BOLD,
+        TextSize = 17,
+        TextColor3 = TEXT,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        RichText = true,
+        Text = 'Kronosexy <font color="#8B7BFF">Hook</font> <font color="#5A5A63">loader</font>',
+    }, card)
+
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(20, 38),
+        Size     = UDim2.fromOffset(PL_W - 40, 14),
+        Font     = FONT,
+        TextSize = 10,
+        TextColor3 = DIM,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "Which device are you on? The matching build loads.",
+    }, card)
+
+    mk("Frame", {
+        Position = UDim2.fromOffset(0, 60),
+        Size = UDim2.fromOffset(PL_W, 1),
+        BackgroundColor3 = LINE,
+        BorderSizePixel = 0,
+    }, card)
+
+    local items = {}
+    local choose
+
+    local function deviceCard(x, kind, label, caption)
+        local btn = mk("TextButton", {
+            Name = "Device" .. kind,
+            Position = UDim2.fromOffset(x, 76),
+            Size     = UDim2.fromOffset(192, 122),
+            BackgroundColor3 = FIELD,
+            BorderSizePixel  = 0,
+            AutoButtonColor  = false,
+            Text = "",
+        }, card)
+        mk("UICorner", { CornerRadius = UDim.new(0, 7) }, btn)
+
+        local stroke = mk("UIStroke", {
+            Color = LINE,
+            Thickness = 1,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+        }, btn)
+
+        local deviceImg = mk("ImageLabel", {
+            Position = UDim2.fromOffset(86, 30),
+            Size = UDim2.fromOffset(20, 20),
+            BackgroundTransparency = 1,
+            Image = kind == "PC"
+                and "rbxassetid://10734896881"
+                or "rbxassetid://10734963940",
+            ImageColor3 = DIM,
+            ScaleType = Enum.ScaleType.Fit,
+        }, btn)
+
+        local lbl = mk("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 66),
+            Size     = UDim2.fromOffset(192, 16),
+            Font     = FONT_BOLD,
+            TextSize = 13,
+            TextColor3 = TEXT,
+            Text = label,
+        }, btn)
+
+        local cap = mk("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(0, 84),
+            Size     = UDim2.fromOffset(192, 12),
+            Font     = FONT,
+            TextSize = 9,
+            TextColor3 = DIM,
+            Text = caption,
+        }, btn)
+
+        local item = { kind = kind, active = false, btn = btn }
+
+        function item.paint(mode)
+            local active = (mode == "active")
+            local hover  = (mode == "hover")
+
+            btn.BackgroundColor3 = active and Color3.fromRGB(27, 24, 40)
+                or (hover and Color3.fromRGB(27, 27, 33) or FIELD)
+            stroke.Color = active and ACCENT or (hover and Color3.fromRGB(85, 85, 96) or LINE)
+            stroke.Thickness = active and 1.5 or 1
+
+            lbl.TextColor3 = active and Color3.new(1, 1, 1)
+                or (hover and TEXT or Color3.fromRGB(220, 220, 226))
+            cap.TextColor3 = active and ACCENT or DIM
+
+            local markColor = active and ACCENT or (hover and MUTE or DIM)
+            deviceImg.ImageColor3 = markColor
+        end
+
+        btn.MouseEnter:Connect(function()
+            if not item.active then item.paint("hover") end
+        end)
+        btn.MouseLeave:Connect(function()
+            if not item.active then item.paint("idle") end
+        end)
+        btn.Activated:Connect(function()
+            choose(kind)
+        end)
+
+        items[kind] = item
+        return item
+    end
+
+    deviceCard(20,  "PC",     "PC",     "Keyboard + Mouse")
+    deviceCard(220, "Mobile", "Mobile", "Touch screen")
+
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(20, 214),
+        Size     = UDim2.fromOffset(PL_W - 40, 14),
+        Font     = FONT,
+        TextSize = 9,
+        TextColor3 = DIM,
+        TextXAlignment = Enum.TextXAlignment.Center,
+        Text = touchOnly
+            and "Touch device detected - Mobile is preselected"
+            or "Keyboard + mouse detected - PC is preselected",
+    }, card)
+
+    local preselect = touchOnly and "Mobile" or "PC"
+    items[preselect].active = true
+    items[preselect].paint("active")
+
+    choose = function(kind)
+        if DEVICE then return end
+        DEVICE = kind
+
+        local item = items[kind]
+        if item then
+            item.active = true
+            item.paint("active")
+        end
+
+        pcall(function()
+            TS:Create(fitScale, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+                Scale = fitScale.Scale * 0.94,
+            }):Play()
+            TS:Create(scrim, TweenInfo.new(0.16), { BackgroundTransparency = 1 }):Play()
+        end)
+
+        task.delay(0.18, function()
+            pcall(function() sh:Destroy() end)
+        end)
+    end
+
+    -- safety net: never leave the thread hanging if the picker can't be clicked
+    task.delay(90, function()
+        if DEVICE == nil and alive() then choose(preselect) end
+    end)
+
+    -- also stop waiting the moment a newer execution takes over
+    repeat task.wait(0.03) until DEVICE ~= nil or not alive()
+
+    MOBILE = (DEVICE == "Mobile")
+end
+
+if not alive() then return end
+
+print("[Kronosexy] " .. DEVICE .. " build")
+
 local ACCENT      = Color3.fromRGB(0, 255, 170)
 
 local Config = {
@@ -53,6 +322,7 @@ local Config = {
     HeadDotColor  = Color3.fromRGB(255, 60, 60),
 
     TeamCheck     = false,
+    MenuKey       = "RightShift",
 
     AimEnabled    = false,
     AimType       = "Hold",
@@ -67,6 +337,19 @@ local Config = {
     SilentAim     = false,
     SilentPart    = "Head",
     SilentHitChance = 100,
+    SilentFov     = false,
+    SilentFovSize = 150,
+
+    Triggerbot    = false,
+    TriggerTeam   = false,
+
+    TriggerMs     = 80,
+    TriggerRange  = 500,
+
+    Hitbox        = false,
+    HitTeam       = false,
+    HitboxSize    = 6.00,
+    HitboxAlpha   = 40,
 }
 
 --------------------------------------------------------------------------------
@@ -157,6 +440,9 @@ local function applyConfigValue(key, value)
         Config.HeadDot = (value == "true")
     elseif key == "TeamCheck" then
         Config.TeamCheck = (value == "true")
+    elseif key == "MenuKey" then
+        local ok, code = pcall(function() return Enum.KeyCode[value] end)
+        if ok and code then Config.MenuKey = value end
     elseif key == "TracerPos" then
         if value == "Bottom" or value == "Center" or value == "Mouse" then
             Config.TracerPos = value
@@ -191,6 +477,26 @@ local function applyConfigValue(key, value)
         Config.SilentAim = (value == "true")
     elseif key == "SilentHitChance" then
         Config.SilentHitChance = math.clamp(tonumber(value) or Config.SilentHitChance, 0, 100)
+    elseif key == "SilentFov" then
+        Config.SilentFov = (value == "true")
+    elseif key == "SilentFovSize" then
+        Config.SilentFovSize = math.clamp(tonumber(value) or Config.SilentFovSize, 20, 600)
+    elseif key == "Triggerbot" then
+        Config.Triggerbot = (value == "true")
+    elseif key == "TriggerTeam" then
+        Config.TriggerTeam = (value == "true")
+    elseif key == "TriggerMs" then
+        Config.TriggerMs = math.clamp(tonumber(value) or Config.TriggerMs, 0, 300)
+    elseif key == "TriggerRange" then
+        Config.TriggerRange = math.clamp(tonumber(value) or Config.TriggerRange, 10, 1000)
+    elseif key == "Hitbox" then
+        Config.Hitbox = (value == "true")
+    elseif key == "HitTeam" then
+        Config.HitTeam = (value == "true")
+    elseif key == "HitboxSize" then
+        Config.HitboxSize = math.clamp(tonumber(value) or Config.HitboxSize, 2.00, 12.00)
+    elseif key == "HitboxAlpha" then
+        Config.HitboxAlpha = math.clamp(tonumber(value) or Config.HitboxAlpha, 0, 100)
     elseif key == "SilentPart" then
         if value == "Head" or value == "Torso" or value == "HumanoidRootPart" then
             Config.SilentPart = value
@@ -227,6 +533,7 @@ local function saveConfigFile(name)
         "Chams=" .. tostring(Config.Chams),
         "HeadDot=" .. tostring(Config.HeadDot),
         "TeamCheck=" .. tostring(Config.TeamCheck),
+        "MenuKey=" .. tostring(Config.MenuKey),
         "AimEnabled=" .. tostring(Config.AimEnabled),
         "AimType=" .. tostring(Config.AimType),
         "AimKey=" .. tostring(Config.AimKey),
@@ -239,6 +546,16 @@ local function saveConfigFile(name)
         "SilentAim=" .. tostring(Config.SilentAim),
         "SilentPart=" .. tostring(Config.SilentPart),
         "SilentHitChance=" .. tostring(Config.SilentHitChance),
+        "SilentFov=" .. tostring(Config.SilentFov),
+        "SilentFovSize=" .. tostring(Config.SilentFovSize),
+        "Triggerbot=" .. tostring(Config.Triggerbot),
+        "TriggerTeam=" .. tostring(Config.TriggerTeam),
+        "TriggerMs=" .. tostring(Config.TriggerMs),
+        "TriggerRange=" .. tostring(Config.TriggerRange),
+        "Hitbox=" .. tostring(Config.Hitbox),
+        "HitTeam=" .. tostring(Config.HitTeam),
+        "HitboxSize=" .. tostring(Config.HitboxSize),
+        "HitboxAlpha=" .. tostring(Config.HitboxAlpha),
         "MaxDistance=" .. tostring(Config.MaxDistance),
     }
     local ok = pcall(writefile, configPath(name), table.concat(lines, "\n"))
@@ -297,8 +614,20 @@ if autoName then loadConfigFile(autoName) end
 
 local function isTeammate(plr)
     if not LocalPlayer then return false end
+
     local myTeam = LocalPlayer.Team
-    return myTeam ~= nil and plr.Team == myTeam
+    if myTeam == nil or myTeam.Name == "FFA_Team" then return false end
+
+    return plr.Team == myTeam
+end
+
+-- the game tags every player with the duel they belong to
+-- (CharacterVisibilityHandler moves everyone else into HiddenCharacters)
+local function sameMatch(plr)
+    if not LocalPlayer then return false end
+
+    local mine = LocalPlayer:GetAttribute("Match")
+    return mine ~= nil and plr:GetAttribute("Match") == mine
 end
 
 local function hpColor(ratio)
@@ -737,6 +1066,7 @@ local function render(dt)
         local e = entries[plr]
 
         if not char or not hum or not hrp or hum.Health <= 0
+        or not sameMatch(plr)
         or (Config.TeamCheck and isTeammate(plr)) then
             if e then hideEntry(e) end
             continue
@@ -846,9 +1176,10 @@ local function partFor(char, partName)
         or char:FindFirstChild("HumanoidRootPart")
 end
 
-local function findTarget(cam, partName, fovOn, fovSize, needSight)
+local function findTarget(cam, partName, fovOn, fovSize, needSight, center)
     local best, bestScore
-    local cx, cy = cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5
+    local cx = center and center.X or cam.ViewportSize.X * 0.5
+    local cy = center and center.Y or cam.ViewportSize.Y * 0.5
 
     local fovR  = math.clamp(tonumber(fovSize) or 150, 20, 600)
     local fovR2 = fovR * fovR
@@ -867,6 +1198,7 @@ local function findTarget(cam, partName, fovOn, fovSize, needSight)
             local hum = char and char:FindFirstChildOfClass("Humanoid")
 
             if char and hum and hum.Health > 0
+            and sameMatch(plr)
             and not (Config.TeamCheck and isTeammate(plr)) then
                 local part = partFor(char, partName)
 
@@ -917,6 +1249,21 @@ local function aimTarget(cam)
     return findTarget(cam, Config.AimPart, Config.AimFov, Config.AimFovSize)
 end
 
+-- where the player is actually pointing
+-- PC: the mouse. Mobile: the crosshair at screen center,
+-- because on touch GetMouseLocation just returns the last tap (often the fire button),
+-- which made silent aim snap bullets to whoever sat near that corner
+local function aimScreenCenter()
+    local cam = workspace.CurrentCamera
+
+    if MOBILE then
+        local vps = cam and cam.ViewportSize or Vector2.new(1280, 720)
+        return Vector2.new(vps.X * 0.5, vps.Y * 0.5)
+    end
+
+    return UserInputService:GetMouseLocation()
+end
+
 -- silent aim: bend the gun's own aim ray instead of faking the hit
 -- the bullet that gets drawn and the hit that gets sent are then one shot
 do
@@ -933,7 +1280,8 @@ do
                 if a2 == nil and Config.SilentAim and alive()
                 and math.random(1, 100) <= Config.SilentHitChance then
                     local cam = workspace.CurrentCamera
-                    local target = cam and findTarget(cam, Config.SilentPart, false, 0, true)
+                    local target = cam and findTarget(cam, Config.SilentPart, Config.SilentFov, Config.SilentFovSize, true,
+                        aimScreenCenter())
 
                     if target then
                         return target.Position
@@ -946,18 +1294,310 @@ do
     end
 end
 
-local fovCircle
-if hasDrawing then
+--------------------------------------------------------------------------------
+-- triggerbot
+--------------------------------------------------------------------------------
+
+local triggerArmedAt = 0
+
+local function triggerStep()
+    if not alive() then return end
+
+    if not Config.Triggerbot then
+        triggerArmedAt = 0
+        return
+    end
+
+    local char = LocalPlayer and LocalPlayer.Character
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+    if not char or not hum or hum.Health <= 0 then
+        triggerArmedAt = 0
+        return
+    end
+
+    -- only a gun counts, otherwise we would swing knives
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool or not tool:FindFirstChild("Muzzle", true) then
+        triggerArmedAt = 0
+        return
+    end
+
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    local mouse = UserInputService:GetMouseLocation()
+    local ray = cam:ViewportPointToRay(mouse.X, mouse.Y, 0)
+
+    local params = RaycastParams.new()
+    params.FilterType = Enum.RaycastFilterType.Exclude
+    params.FilterDescendantsInstances = { char }
+
+    local hit = workspace:Raycast(ray.Origin, ray.Direction * 1000, params)
+    if not hit then
+        triggerArmedAt = 0
+        return
+    end
+
+    local plr
+    for _, other in ipairs(Players:GetPlayers()) do
+        local och = other.Character
+
+        if other ~= LocalPlayer and och and hit.Instance:IsDescendantOf(och) then
+            plr = other
+            break
+        end
+    end
+
+    if not plr or not sameMatch(plr)
+    or ((Config.TeamCheck or Config.TriggerTeam) and isTeammate(plr)) then
+        triggerArmedAt = 0
+        return
+    end
+
+    local theirHum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
+    if not theirHum or theirHum.Health <= 0 then
+        triggerArmedAt = 0
+        return
+    end
+
+    if (hit.Position - cam.CFrame.Position).Magnitude > Config.TriggerRange then
+        triggerArmedAt = 0
+        return
+    end
+
+    if triggerArmedAt == 0 then triggerArmedAt = os.clock() end
+    if os.clock() - triggerArmedAt < Config.TriggerMs / 1000 then return end
+
+    triggerArmedAt = 0
+
+    local vim = game:GetService("VirtualInputManager")
+
+    if vim then
+        pcall(function()
+            vim:SendMouseButtonEvent(mouse.X, mouse.Y, 0, true, game, 1)
+            vim:SendMouseButtonEvent(mouse.X, mouse.Y, 0, false, game, 1)
+        end)
+    elseif type(mouse1click) == "function" then
+        pcall(mouse1click)
+    end
+end
+
+RunService.Heartbeat:Connect(triggerStep)
+
+--------------------------------------------------------------------------------
+-- hitbox
+--------------------------------------------------------------------------------
+
+-- HumanoidRootPart is the one part a character has that never renders, so it is
+-- the hit volume: growing it makes the shot land without reshaping the body
+local HB_REAL = "HumanoidRootPart"
+
+-- the parts checked for a clear view: a body in cover keeps its real hitbox
+local HB_LOOK = { "Head", "UpperTorso", "Torso", "HumanoidRootPart" }
+
+local hbOrig = setmetatable({}, { __mode = "k" })
+local hbVisual = setmetatable({}, { __mode = "k" })
+local hbParams
+local hbAcc = 0
+
+local function hbRestore(part)
+    local orig = hbOrig[part]
+
+    if orig then
+        if (part.Size - orig).Magnitude > 0.001 then
+            part.Size = orig
+        end
+
+        hbOrig[part] = nil
+    end
+end
+
+local function hbDropVisual(char)
+    local box = hbVisual[char]
+
+    if box then
+        box:Destroy()
+        hbVisual[char] = nil
+    end
+end
+
+-- the box you can see and tune, welded to the real hit volume
+local function hbShowVisual(char, hrp, size, alpha)
+    local box = hbVisual[char]
+
+    if not box or not box.Parent then
+        box = Instance.new("Part")
+
+        box.Name                 = "KronoHitbox"
+        box.Anchored             = false
+        box.CanCollide           = false
+        box.CanTouch             = false
+        box.CanQuery             = false
+        box.CastShadow           = false
+        box.Massless             = true
+        box.Material             = Enum.Material.SmoothPlastic
+        box.TopSurface           = Enum.SurfaceType.Smooth
+        box.BottomSurface        = Enum.SurfaceType.Smooth
+        box.Color                = Color3.fromRGB(170, 70, 255)
+        box.Transparency         = alpha
+        box.Size                 = Vector3.new(size, size * 1.6, size)
+        box.CFrame               = hrp.CFrame
+
+        local weld = Instance.new("Weld")
+        weld.Name  = "KronoHitboxWeld"
+        weld.Part0 = hrp
+        weld.Part1 = box
+        weld.C0    = CFrame.new()
+        weld.C1    = CFrame.new()
+        weld.Parent = box
+
+        box.Parent = char
+        hbVisual[char] = box
+
+        return box
+    end
+
+    box.Transparency = alpha
+    box.Size         = Vector3.new(size, size * 1.6, size)
+
+    return box
+end
+
+local function hbPeeking(cam, char)
+    if not hbParams then
+        hbParams = RaycastParams.new()
+        hbParams.FilterType = Enum.RaycastFilterType.Exclude
+    end
+
+    hbParams.FilterDescendantsInstances = { char }
+
+    local eye = cam.CFrame.Position
+
+    for _, name in ipairs(HB_LOOK) do
+        local part = char:FindFirstChild(name)
+
+        if part and part:IsA("BasePart") then
+            if not workspace:Raycast(eye, part.Position - eye, hbParams) then
+                return true
+            end
+        end
+    end
+
+    return false
+end
+
+local function hitboxStep(dt)
+    if not alive() then return end
+
+    hbAcc = hbAcc + (tonumber(dt) or 0)
+
+    if hbAcc < 0.04 then return end
+    hbAcc = 0
+
+    if not Config.Hitbox then
+        for part in pairs(hbOrig) do
+            pcall(hbRestore, part)
+        end
+
+        for char in pairs(hbVisual) do
+            hbDropVisual(char)
+        end
+        return
+    end
+
+    local cam = workspace.CurrentCamera
+    local myChar = LocalPlayer and LocalPlayer.Character
+
+    if not cam or not myChar then return end
+
+    -- studs, straight from the slider: the width of the box, every frame, so the
+    -- value you set is the value it has and the last size can never pile up
+    local size = math.clamp(tonumber(Config.HitboxSize) or 6, 2, 12)
+    local boxSize = Vector3.new(size, size * 1.6, size)
+
+    -- 0 = solid, 100 = gone
+    local alpha = 1 - math.clamp(tonumber(Config.HitboxAlpha) or 40, 0, 100) / 100
+
+    for _, plr in ipairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer then
+            local char = plr.Character
+            local hum  = char and char:FindFirstChildOfClass("Humanoid")
+            local hrp  = char and char:FindFirstChild(HB_REAL)
+
+            local live = char and hum and hrp and hum.Health > 0
+                and sameMatch(plr)
+                and not (Config.HitTeam and isTeammate(plr))
+
+            if live and hbPeeking(cam, char) then
+                if not hbOrig[hrp] then
+                    hbOrig[hrp] = hrp.Size
+                end
+
+                if (hrp.Size - boxSize).Magnitude > 0.001 then
+                    hrp.Size = boxSize
+                end
+
+                hbShowVisual(char, hrp, size, alpha)
+            elseif char then
+                if hrp then hbRestore(hrp) end
+                hbDropVisual(char)
+            end
+        end
+    end
+
+    -- a body that left the server while swollen goes back to its real size
+    for part in pairs(hbOrig) do
+        if not part.Parent then
+            pcall(hbRestore, part)
+        end
+    end
+
+    for char, box in pairs(hbVisual) do
+        if box.Parent == nil or not char:FindFirstChild(HB_REAL) then
+            hbDropVisual(char)
+        end
+    end
+end
+
+RunService.Heartbeat:Connect(hitboxStep)
+
+local function makeFovCircle(color)
+    if not hasDrawing then return nil end
+
     local ok, circle = pcall(function()
         local c = Drawing.new("Circle")
         c.Thickness = 1
         c.Filled = false
         c.Transparency = 0.35
-        c.Color = Color3.fromRGB(170, 70, 255)
+        c.Color = color or Color3.fromRGB(170, 70, 255)
         c.Visible = false
         return c
     end)
-    if ok then fovCircle = circle end
+
+    return ok and circle or nil
+end
+
+local fovCircle = makeFovCircle(Color3.fromRGB(170, 70, 255))
+
+-- three stacked white rings: halo, bloom, core
+local silentRings = {}
+if hasDrawing then
+    local white = Color3.fromRGB(255, 255, 255)
+    local layers = {
+        { offset = 0, thickness = 4.5, transparency = 0.90 },
+        { offset = 0, thickness = 2,   transparency = 0.00 },
+    }
+
+    for _, layer in ipairs(layers) do
+        local ring = makeFovCircle(white)
+
+        if ring then
+            ring.Thickness = layer.thickness
+            ring.Transparency = layer.transparency
+            table.insert(silentRings, { circle = ring, offset = layer.offset })
+        end
+    end
 end
 
 local function aimStep(dt)
@@ -966,6 +1606,7 @@ local function aimStep(dt)
     if not Config.AimEnabled and not Config.SilentAim then
         aimToggled = false
         if fovCircle then fovCircle.Visible = false end
+        for _, item in ipairs(silentRings) do item.circle.Visible = false end
         return
     end
 
@@ -981,6 +1622,22 @@ local function aimStep(dt)
                 fovCircle.Position = Vector2.new(viewCam.ViewportSize.X * 0.5, viewCam.ViewportSize.Y * 0.5)
                 fovCircle.Radius = math.clamp(tonumber(Config.AimFovSize) or 150, 20, 600)
                 fovCircle.Thickness = math.clamp(tonumber(Config.AimFovThickness) or 1, 1, 8)
+            end
+        end
+    end
+
+    if #silentRings > 0 then
+        local showSilent = Config.SilentAim and Config.SilentFov
+        local center = showSilent and aimScreenCenter() or nil
+        local base = math.clamp(tonumber(Config.SilentFovSize) or 150, 20, 600)
+
+        for _, item in ipairs(silentRings) do
+            local c = item.circle
+            c.Visible = showSilent
+
+            if showSilent then
+                c.Position = Vector2.new(center.X, center.Y)
+                c.Radius = base + item.offset
             end
         end
     end
@@ -1166,7 +1823,7 @@ end
 -- window
 --------------------------------------------------------------------------------
 
-local W, H = 560, 472
+local W, H = 560, 500
 local PAD = 16
 local CONTENT_X = 140
 local PW = W - PAD - CONTENT_X
@@ -1181,11 +1838,21 @@ local panel = mk("Frame", {
 mk("UICorner", { CornerRadius = UDim.new(0, 6) }, panel)
 outline(panel)
 
--- whole panel scale — one number to tune for screen size
-mk("UIScale", { Scale = 1.2 }, panel)
+-- whole panel scale — desktop keeps its size, phones fit the screen
+local panelScale, panelX, panelY = 1.2, 40, 60
+
+if MOBILE then
+    local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+    panelScale = math.clamp(math.min(vp.X / (W + 60), vp.Y / (H + 60)), 0.62, 1.2)
+    panelX = math.max((vp.X - W * panelScale) / 2, 0)
+    panelY = math.max((vp.Y - H * panelScale) / 2, 0)
+    panel.Position = UDim2.fromOffset(panelX, panelY)
+end
+
+mk("UIScale", { Scale = panelScale }, panel)
 
 txt(panel, PAD, 10, 220, 16, "Kronosexy Hook", 12, C.text, true)
-txt(panel, W - PAD - 70, 11, 70, 14, "v2.9", 9, C.dim, false, "right")
+txt(panel, W - PAD - 70, 11, 70, 14, "v3.0", 9, C.dim, false, "right")
 rule(panel, 36, W)
 
 --------------------------------------------------------------------------------
@@ -1193,18 +1860,20 @@ rule(panel, 36, W)
 --------------------------------------------------------------------------------
 
 local TAB = {
-    { name = "Aim",      y = 54 },
-    { name = "Combat",   y = 110 },
-    { name = "Home",     y = 166 },
-    { name = "Visuals",  y = 222 },
-    { name = "Config",   y = 278 },
-    { name = "Settings", y = 334 },
+    { name = "Aim",        y = 54 },
+    { name = "Combat",     y = 104 },
+    { name = "Triggerbot", y = 154 },
+    { name = "Hitbox",     y = 204 },
+    { name = "Home",       y = 254 },
+    { name = "Visuals",    y = 304 },
+    { name = "Config",     y = 354 },
+    { name = "Settings",   y = 404 },
 }
 
 local tabs = { pages = {}, labels = {}, icons = {}, current = "Home" }
 
 -- left rail: recessed track + accent thumb that slides between tabs
-local track = rect(panel, 12, 50, 108, 334, C.field)
+local track = rect(panel, 12, 50, 108, 404, C.field)
 mk("UICorner", { CornerRadius = UDim.new(0, 8) }, track)
 outline(track)
 
@@ -1239,114 +1908,37 @@ local function switchTab(name)
     end
 end
 
-local function makeTabIcon(kind, x, y)
-    local parts, strokes = {}, {}
+local TAB_ICON = {
+    Home       = "rbxassetid://10723407389",
+    Visuals    = "rbxassetid://10723346959",
+    Aim        = "rbxassetid://10709818534",
+    Combat     = "rbxassetid://10734975692",
+    Triggerbot = "rbxassetid://10734977012",
+    Hitbox     = "rbxassetid://10734942565",
+    Config     = "rbxassetid://10734963400",
+    Settings   = "rbxassetid://10734950309",
+}
 
-    local function fill(w, h, px, py, r)
-        local f = rect(panel, x + px, y + py, w, h, C.dim)
-        if r and r > 0 then
-            mk("UICorner", { CornerRadius = UDim.new(0, r) }, f)
-        end
-        table.insert(parts, f)
-        return f
-    end
-
-    local function frame(w, h, px, py, r)
-        local f = mk("Frame", {
-            Position = UDim2.fromOffset(x + px, y + py),
-            Size = UDim2.fromOffset(w, h),
-            BackgroundTransparency = 1,
-        }, panel)
-        mk("UICorner", { CornerRadius = UDim.new(0, r or 2) }, f)
-        table.insert(strokes, outline(f, C.dim))
-        return f
-    end
-
-    if kind == "home" then
-        -- house: roof lines + body outline
-        frame(9, 6, 1.5, 5.5, 1)
-
-        local left = fill(6.5, 1, 1.5, 5.5, 0)
-        left.AnchorPoint = Vector2.new(0, 0.5)
-        left.Rotation = -45
-
-        local right = fill(6.5, 1, 6, 1, 0)
-        right.AnchorPoint = Vector2.new(0, 0.5)
-        right.Rotation = 45
-    elseif kind == "eye" then
-        -- true lens: two clipped circle arcs meeting at pointed corners
-        local eye = mk("Frame", {
-            Position = UDim2.fromOffset(x, y + 1),
-            Size = UDim2.fromOffset(15, 9),
-            BackgroundTransparency = 1,
-            ClipsDescendants = true,
-        }, panel)
-
-        local function arc(px, py)
-            local ring = mk("Frame", {
-                Position = UDim2.fromOffset(px, py),
-                Size = UDim2.fromOffset(19.6, 19.6),
-                BackgroundTransparency = 1,
-            }, eye)
-            mk("UICorner", { CornerRadius = UDim.new(0, 9.8) }, ring)
-            table.insert(strokes, outline(ring, C.dim))
-        end
-
-        arc(-2.3, 1)        -- upper lid
-        arc(-2.3, -11.6)    -- lower lid
-
-        fill(4, 4, 5.5, 2.5, 2)
-    elseif kind == "aim" then
-        -- crosshair: ring, hub and four ticks
-        frame(11, 11, 2, 2, 6)
-        fill(3, 3, 6, 6, 2)
-        fill(1, 2, 7, 0, 0)
-        fill(1, 2, 7, 13, 0)
-        fill(2, 1, 0, 7, 0)
-        fill(2, 1, 13, 7, 0)
-    elseif kind == "combat" then
-        -- bullet: tip, body, base
-        fill(3, 3, 6, 0, 2)
-        fill(5, 8, 5, 2, 2)
-        fill(6, 1, 4.5, 11, 0)
-    elseif kind == "config" then
-        -- sliders: rails + outlined knobs
-        fill(12, 1, 0, 2, 0)
-        fill(12, 1, 0, 6, 0)
-        fill(12, 1, 0, 10, 0)
-        frame(4, 4, 1, 0, 2)
-        frame(4, 4, 6, 4, 2)
-        frame(4, 4, 3, 8, 2)
-    else
-        -- gear: ring, hub and four teeth
-        frame(9, 9, 1.5, 1.5, 5)
-        fill(3, 3, 4.5, 4.5, 2)
-        fill(2, 3, 5, 0, 1)
-        fill(2, 3, 5, 9, 1)
-        fill(3, 2, 0, 5, 1)
-        fill(3, 2, 9, 5, 1)
-    end
+local function makeTabIcon(name, x, y)
+    local img = mk("ImageLabel", {
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(16, 16),
+        BackgroundTransparency = 1,
+        Image = TAB_ICON[name] or TAB_ICON.Settings,
+        ImageColor3 = C.dim,
+        ScaleType = Enum.ScaleType.Fit,
+    }, panel)
 
     return function(color)
-        for _, part in ipairs(parts) do part.BackgroundColor3 = color end
-        for _, st in ipairs(strokes) do st.Color = color end
+        img.ImageColor3 = color
     end
 end
 
-local ICON_KIND = {
-    Home = "home",
-    Visuals = "eye",
-    Aim = "aim",
-    Combat = "combat",
-    Config = "config",
-    Settings = "settings",
-}
-
 for _, t in ipairs(TAB) do
-    local setIcon = makeTabIcon(ICON_KIND[t.name], 24, t.y + 17)
+    local setIcon = makeTabIcon(t.name, 23, t.y + 15)
     tabs.icons[t.name] = setIcon
 
-    local label = txt(panel, 44, t.y + 16, 60, 14, t.name, 12, C.dim)
+    local label = txt(panel, 44, t.y + 16, 64, 14, t.name, 12, C.dim)
 
     local btn = mk("TextButton", {
         Position = UDim2.fromOffset(12, t.y),
@@ -1394,6 +1986,8 @@ local homePage     = page("Home")
 local visualsPage  = page("Visuals")
 local aimPage      = page("Aim")
 local combatPage   = page("Combat")
+local triggerPage  = page("Triggerbot")
+local hitPage      = page("Hitbox")
 local configPage   = page("Config")
 local settingsPage = page("Settings")
 
@@ -1597,18 +2191,110 @@ homeTitle.RichText = true
 
 rect(homePage, 0, 150, PW, 1, C.line)
 
+-- profile card
+local profile = mk("Frame", {
+    Position = UDim2.fromOffset(0, 164),
+    Size = UDim2.fromOffset(PW, 94),
+    BackgroundColor3 = C.field,
+    BorderSizePixel = 0,
+}, homePage)
+mk("UICorner", { CornerRadius = UDim.new(0, 8) }, profile)
+outline(profile, C.line)
+
+local avatar = mk("ImageLabel", {
+    Position = UDim2.fromOffset(16, 19),
+    Size = UDim2.fromOffset(56, 56),
+    BackgroundColor3 = C.line,
+    BorderSizePixel = 0,
+    Image = "",
+}, profile)
+mk("UICorner", { CornerRadius = UDim.new(0, 6) }, avatar)
+outline(avatar, C.line)
+
+local pName = (LocalPlayer and (LocalPlayer.DisplayName ~= "" and LocalPlayer.DisplayName or LocalPlayer.Name)) or "Player"
+local uName = (LocalPlayer and LocalPlayer.Name) or "player"
+
+local avatarLetter = txt(avatar, 0, 0, 56, 56, string.upper(string.sub(uName, 1, 1)), 18, C.dim, true, "center")
+avatarLetter.TextYAlignment = Enum.TextYAlignment.Center
+
+local nameLbl = txt(profile, 88, 17, 156, 16, pName, 13, C.text, true)
+nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+local handleLbl = txt(profile, 88, 35, 156, 12, "@" .. uName, 10, C.mute)
+handleLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+local metaLbl = txt(profile, 88, 52, 156, 12, "", 9, C.dim)
+metaLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+if LocalPlayer then
+    metaLbl.Text = string.format("ID %d · %.1fy account", LocalPlayer.UserId, LocalPlayer.AccountAge / 365)
+end
+
+local execName = "Unknown"
+if type(identifyexecutor) == "function" then
+    local ok, name = pcall(identifyexecutor)
+    if ok and type(name) == "string" and name ~= "" then
+        execName = name
+    end
+end
+
+local metaX, metaW = 252, PW - 252 - 16
+
+txt(profile, metaX, 19, metaW, 10, "EXECUTOR", 8, C.dim, false, "right")
+local execVal = txt(profile, metaX, 31, metaW, 14, execName, 10, C.text, true, "right")
+execVal.TextTruncate = Enum.TextTruncate.AtEnd
+
+txt(profile, metaX, 53, metaW, 10, "DEVICE", 8, C.dim, false, "right")
+txt(profile, metaX, 65, metaW, 14, MOBILE and "Mobile" or "PC", 10, C.text, true, "right")
+
+if LocalPlayer then
+    task.spawn(function()
+        local ok, url = pcall(function()
+            return Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+        end)
+        if ok and type(url) == "string" and avatar.Parent then
+            avatar.Image = url
+            avatarLetter:Destroy()
+        end
+    end)
+end
+
+-- session uptime
+local sessionStart = os.clock()
+
+local function formatUptime(seconds)
+    seconds = math.max(math.floor(seconds), 0)
+
+    local h = math.floor(seconds / 3600)
+    local m = math.floor(seconds % 3600 / 60)
+    local s = seconds % 60
+
+    if h > 0 then
+        return string.format("%d:%02d:%02d", h, m, s)
+    end
+
+    return string.format("%02d:%02d", m, s)
+end
+
+-- server info strip
+local placeLbl = txt(homePage, 0, 320, 250, 14, "", 9, C.dim)
+placeLbl.TextXAlignment = Enum.TextXAlignment.Left
+placeLbl.TextTruncate = Enum.TextTruncate.AtEnd
+
+local serverLbl = txt(homePage, 250, 320, PW - 250, 14, "", 9, C.dim, false, "right")
+
+placeLbl.Text = (game.Name ~= "" and game.Name) or ("Place " .. tostring(game.PlaceId))
+
 local function statColumn(x, caption)
     txt(homePage, x, 276, 134, 10, caption, 8, C.dim, false, "center")
     return txt(homePage, x, 290, 134, 16, "--", 11, C.text, true, "center")
 end
 
 local stats = {
-    user = statColumn(0,   "User"),
-    fps  = statColumn(134, "FPS"),
-    ping = statColumn(268, "Ping"),
+    uptime = statColumn(0,   "Uptime"),
+    fps    = statColumn(134, "FPS"),
+    ping   = statColumn(268, "Ping"),
 }
-
-stats.user.TextTruncate = Enum.TextTruncate.AtEnd
 
 local fps = 0
 
@@ -1623,11 +2309,13 @@ local function readPing()
 end
 
 local function updateStats()
-    stats.user.Text = (LocalPlayer and (LocalPlayer.DisplayName or LocalPlayer.Name)) or "--"
+    stats.uptime.Text = formatUptime(os.clock() - sessionStart)
     stats.fps.Text = tostring(fps)
 
     local ping = readPing()
     stats.ping.Text = ping and tostring(ping) or "--"
+
+    serverLbl.Text = string.format("%d in server", #Players:GetPlayers())
 end
 
 local frames, clock = 0, os.clock()
@@ -1904,9 +2592,12 @@ end
 local startKeyCapture
 local setPartPopup
 local setTypePopup
+local keyVal
 
 local aimUI = {}
 local combatUI = {}
+local triggerUI = {}
+local hitUI = {}
 
 aimUI.fill = checkRow(aimPage, 0, "Aimbot", "AimEnabled")
 ruleRow(aimPage, 28)
@@ -1918,10 +2609,15 @@ aimUI.typeVal.Text = Config.AimType
 tint(aimUI.typeVal, "TextColor3")
 ruleRow(aimPage, 72)
 
-aimUI.keyVal = actionRow(aimPage, 82, "Aimbot Key", function()
-    startKeyCapture()
-end)
-aimUI.keyVal.Text = Config.AimKey
+local aimKeyPress = nil
+if not MOBILE then
+    aimKeyPress = function()
+        startKeyCapture()
+    end
+end
+
+aimUI.keyVal = actionRow(aimPage, 82, MOBILE and "Aimbot Button" or "Aimbot Key", aimKeyPress)
+aimUI.keyVal.Text = MOBILE and "Touch" or Config.AimKey
 tint(aimUI.keyVal, "TextColor3")
 ruleRow(aimPage, 116)
 
@@ -1956,17 +2652,32 @@ aimUI.paint = makeSlider(aimPage, 304, "Aimbot Smoothness", 0, 20, 1,
     function(value) Config.AimSmooth = value end)
 
 local awaitingKey = false
+local keyCaptureFor = "Aim"
 
 local function stopKeyCapture()
     awaitingKey = false
-    aimUI.keyVal.Text = Config.AimKey
+    keyCaptureFor = "Aim"
+    aimUI.keyVal.Text = MOBILE and "Touch" or Config.AimKey
+    if keyVal then
+        keyVal.Text = MOBILE and "Touch Button" or Config.MenuKey
+    end
 end
 
 function startKeyCapture()
     awaitingKey = true
+    keyCaptureFor = "Aim"
     aimHeld = false
     aimToggled = false
     aimUI.keyVal.Text = "..."
+end
+
+local function startMenuKeyCapture()
+    awaitingKey = true
+    keyCaptureFor = "Menu"
+    aimHeld = false
+    aimToggled = false
+    aimUI.keyVal.Text = MOBILE and "Touch" or Config.AimKey
+    if keyVal then keyVal.Text = "..." end
 end
 
 local partTarget = "Aim"
@@ -2159,6 +2870,7 @@ do
     end)
 end
 
+
 --------------------------------------------------------------------------------
 -- combat
 --------------------------------------------------------------------------------
@@ -2172,14 +2884,71 @@ combatUI.chance = makeSlider(combatPage, 38, "Hit Chance", 0, 100, 0,
 
 ruleRow(combatPage, 72)
 
-combatUI.partVal = actionRow(combatPage, 82, "Silent Aim Part", function()
+combatUI.fov = checkRow(combatPage, 82, "Silent FOV", "SilentFov")
+ruleRow(combatPage, 110)
+
+combatUI.fovSize = makeSlider(combatPage, 120, "Silent FOV Size", 20, 600, 0,
+    function() return Config.SilentFovSize end,
+    function(value) Config.SilentFovSize = value end)
+
+ruleRow(combatPage, 154)
+
+combatUI.partVal = actionRow(combatPage, 164, "Silent Aim Part", function()
     setPartPopup(true, "Silent")
 end)
 combatUI.partVal.Text = Config.SilentPart
 tint(combatUI.partVal, "TextColor3")
-ruleRow(combatPage, 116)
+ruleRow(combatPage, 198)
 
-txt(combatPage, 0, 126, PW, 12, "Camera stays still — only the shot is redirected", 9, C.dim)
+txt(combatPage, 0, 208, PW, 12, "Camera stays still — only the shot is redirected", 9, C.dim)
+
+--------------------------------------------------------------------------------
+-- triggerbot
+--------------------------------------------------------------------------------
+
+triggerUI.fill = checkRow(triggerPage, 0, "Triggerbot", "Triggerbot")
+ruleRow(triggerPage, 28)
+
+triggerUI.team = checkRow(triggerPage, 38, "Team Check", "TriggerTeam")
+ruleRow(triggerPage, 66)
+
+triggerUI.reaction = makeSlider(triggerPage, 76, "Reaction MS", 0, 300, 0,
+    function() return Config.TriggerMs end,
+    function(value) Config.TriggerMs = value end)
+
+ruleRow(triggerPage, 110)
+
+triggerUI.range = makeSlider(triggerPage, 120, "Trigger Range", 10, 1000, 0,
+    function() return Config.TriggerRange end,
+    function(value) Config.TriggerRange = value end)
+
+ruleRow(triggerPage, 154)
+
+txt(triggerPage, 0, 164, PW, 12, "Fires the moment your cursor is on an enemy", 9, C.dim)
+
+--------------------------------------------------------------------------------
+-- hitbox
+--------------------------------------------------------------------------------
+
+hitUI.fill = checkRow(hitPage, 0, "Hitbox", "Hitbox")
+ruleRow(hitPage, 28)
+
+hitUI.team = checkRow(hitPage, 38, "Team Check", "HitTeam")
+ruleRow(hitPage, 66)
+
+hitUI.size = makeSlider(hitPage, 76, "Hitbox Size", 2.00, 12.00, 1,
+    function() return Config.HitboxSize end,
+    function(value) Config.HitboxSize = value end)
+
+ruleRow(hitPage, 110)
+
+hitUI.alpha = makeSlider(hitPage, 120, "Transparency", 0, 100, 0,
+    function() return Config.HitboxAlpha end,
+    function(value) Config.HitboxAlpha = value end)
+
+ruleRow(hitPage, 154)
+
+txt(hitPage, 0, 164, PW, 12, "Studs — 0 is solid, 100 is invisible", 9, C.dim)
 
 --------------------------------------------------------------------------------
 -- config
@@ -2478,13 +3247,20 @@ end
 -- settings
 --------------------------------------------------------------------------------
 
-local keyVal = actionRow(settingsPage, 0, "Keybind", nil)
-keyVal.Text = "RightShift"
+local menuKeyPress = nil
+if not MOBILE then
+    menuKeyPress = function()
+        startMenuKeyCapture()
+    end
+end
+
+keyVal = actionRow(settingsPage, 0, "Keybind", menuKeyPress)
+keyVal.Text = MOBILE and "Touch Button" or Config.MenuKey
 keyVal.TextColor3 = C.text
 ruleRow(settingsPage, 34)
 
 local resetVal = actionRow(settingsPage, 35, "Panel Position", function()
-    tw(panel, { Position = UDim2.new(0, 40, 0, 60) }, 0.16)
+    tw(panel, { Position = UDim2.fromOffset(panelX, panelY) }, 0.16)
 end)
 resetVal.Text = "Reset"
 tint(resetVal, "TextColor3")
@@ -2525,7 +3301,7 @@ end
 ruleRow(settingsPage, 114)
 
 local buildVal = actionRow(settingsPage, 115, "Build", nil)
-buildVal.Text = "v2.9"
+buildVal.Text = "v3.0"
 buildVal.TextColor3 = C.text
 
 txt(settingsPage, 0, 158, PW, 14, "Nothing is saved to disk", 9, C.dim)
@@ -2549,7 +3325,7 @@ panel.Visible = true
 
 rule(panel, H - 30, W)
 
-txt(panel, W - PAD - 100, H - 24, 100, 14, "RightShift to hide", 9, C.dim, false, "right")
+local hideHint = txt(panel, W - PAD - 140, H - 24, 140, 14, MOBILE and "Tap button to hide" or (Config.MenuKey .. " to hide"), 9, C.dim, false, "right")
 
 --------------------------------------------------------------------------------
 -- state
@@ -2570,12 +3346,22 @@ refreshAll = function()
     aimUI.fill(false)
     aimUI.fov(false)
     aimUI.useFov(false)
+    hitUI.fill(false)
+    hitUI.team(false)
+    hitUI.size(0.2)
+    hitUI.alpha(0.2)
+    triggerUI.fill(false)
+    triggerUI.team(false)
+    triggerUI.reaction(0.2)
+    triggerUI.range(0.2)
     combatUI.fill(false)
     combatUI.chance(0.2)
+    combatUI.fov(false)
+    combatUI.fovSize(0.2)
     combatUI.partVal.Text = Config.SilentPart
 
     aimUI.typeVal.Text = Config.AimType
-    aimUI.keyVal.Text = Config.AimKey
+    aimUI.keyVal.Text = MOBILE and "Touch" or Config.AimKey
     aimUI.partVal.Text = Config.AimPart
     aimUI.paint(0.2)
     fovPaint(0.2)
@@ -2586,6 +3372,9 @@ refreshAll = function()
 
     paintConfigState()
     paintSwatches()
+
+    keyVal.Text = MOBILE and "Touch Button" or Config.MenuKey
+    hideHint.Text = MOBILE and "Tap button to hide" or (Config.MenuKey .. " to hide")
 
 
 end
@@ -2610,6 +3399,17 @@ end)
 --------------------------------------------------------------------------------
 
 local dragging, dragStart, dragBase
+
+local menuKeyName, menuKeyValue
+
+local function menuKeyCode()
+    if menuKeyName ~= Config.MenuKey then
+        menuKeyName = Config.MenuKey
+        local ok, code = pcall(function() return Enum.KeyCode[Config.MenuKey] end)
+        menuKeyValue = (ok and code) or Enum.KeyCode.RightShift
+    end
+    return menuKeyValue
+end
 
 header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -2643,7 +3443,11 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
         if input.KeyCode == Enum.KeyCode.Escape then
             stopKeyCapture()
         elseif input.KeyCode ~= Enum.KeyCode.Unknown then
-            Config.AimKey = input.KeyCode.Name
+            if keyCaptureFor == "Menu" then
+                Config.MenuKey = input.KeyCode.Name
+            else
+                Config.AimKey = input.KeyCode.Name
+            end
             stopKeyCapture()
             refreshAll()
         end
@@ -2651,9 +3455,134 @@ UserInputService.InputBegan:Connect(function(input, gameProcessed)
     end
 
     if gameProcessed then return end
-    if input.KeyCode == Enum.KeyCode.RightShift then
+    if input.KeyCode == menuKeyCode() then
         panel.Visible = not panel.Visible
     end
 end)
 
-print("[KRONOSEXY HOOK v2.9] loaded — RightShift to show/hide")
+--------------------------------------------------------------------------------
+-- mobile controls  |  floating toggle + aim button
+--------------------------------------------------------------------------------
+
+if MOBILE then
+    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+    local BTN = 46
+
+    local function floatButton(label, textSize)
+        local b = mk("TextButton", {
+            Size = UDim2.fromOffset(BTN, BTN),
+            BackgroundColor3 = C.panel,
+            BorderSizePixel = 0,
+            Text = label,
+            Font = FONT_BOLD,
+            TextSize = textSize,
+            TextColor3 = accent,
+            AutoButtonColor = false,
+            Active = true,
+            ZIndex = 10,
+        }, screen)
+        mk("UICorner", { CornerRadius = UDim.new(1, 0) }, b)
+        local st = outline(b, C.line)
+        return b, st
+    end
+
+    local toggleBtn = floatButton("K", 16)
+    local aimBtn, aimStroke = floatButton("AIM", 9)
+
+    local btnX = math.max(viewport.X - BTN - 14, 0)
+    local btnY = math.floor(viewport.Y * 0.5) - BTN - 8
+
+    toggleBtn.Position = UDim2.fromOffset(btnX, btnY)
+    aimBtn.Position    = UDim2.fromOffset(btnX, math.min(btnY + BTN + 10, viewport.Y - BTN))
+
+    local dragging = false
+    local dragStart, dragBase
+    local moved = 0
+
+    toggleBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging  = true
+            moved     = 0
+            dragStart = input.Position
+            dragBase  = toggleBtn.AbsolutePosition
+        end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input)
+        if not dragging then return end
+
+        if input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch then
+            local delta = input.Position - dragStart
+            moved = math.max(moved, math.abs(delta.X) + math.abs(delta.Y))
+
+            local nx = math.clamp(dragBase.X + delta.X, 0, viewport.X - BTN)
+            local ny = math.clamp(dragBase.Y + delta.Y, 0, viewport.Y - BTN)
+
+            toggleBtn.Position = UDim2.fromOffset(nx, ny)
+            aimBtn.Position    = UDim2.fromOffset(nx, math.min(ny + BTN + 10, viewport.Y - BTN))
+        end
+    end)
+
+    UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    toggleBtn.Activated:Connect(function()
+        if moved > 8 then
+            moved = 0
+            return
+        end
+        panel.Visible = not panel.Visible
+    end)
+
+    local function paintAimButton(on)
+        aimBtn.BackgroundColor3 = on and accent or C.panel
+        aimBtn.TextColor3      = on and C.panel or accent
+        aimStroke.Color        = on and accent or C.line
+    end
+
+    local aimPress = false
+
+    aimBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            aimPress = true
+
+            if Config.AimType == "Toggle" then
+                aimToggled = not aimToggled
+            else
+                aimHeld = true
+            end
+
+            paintAimButton(aimActive())
+        end
+    end)
+
+    -- global release: a finger that slides off the button still drops the aim
+    UserInputService.InputEnded:Connect(function(input)
+        if not aimPress then return end
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            aimPress = false
+
+            if Config.AimType ~= "Toggle" then aimHeld = false end
+            paintAimButton(aimActive())
+        end
+    end)
+
+    table.insert(painters, function()
+        toggleBtn.TextColor3 = accent
+        paintAimButton(aimActive())
+    end)
+
+    paintAimButton(aimActive())
+end
+
+print(string.format("[KRONOSEXY HOOK v3.0] %s build loaded — %s to show/hide",
+    MOBILE and "mobile" or "PC",
+    MOBILE and "tap the floating button" or "RightShift"))
