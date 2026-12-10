@@ -1279,18 +1279,43 @@ local function aimTarget(cam)
 end
 
 -- where the player is actually pointing
--- PC: the mouse. Mobile: the crosshair at screen center,
--- because on touch GetMouseLocation just returns the last tap (often the fire button),
--- which made silent aim snap bullets to whoever sat near that corner
+-- PC: the mouse. Mobile: the last screen touch (camera drag / aim tap),
+-- not the fire button, because GetMouseLocation returns GUI taps too
+local TOUCH_POINT = nil
+
 local function aimScreenCenter()
     local cam = workspace.CurrentCamera
 
     if MOBILE then
+        if TOUCH_POINT then
+            return TOUCH_POINT
+        end
+
         local vps = cam and cam.ViewportSize or Vector2.new(1280, 720)
         return Vector2.new(vps.X * 0.5, vps.Y * 0.5)
     end
 
     return UserInputService:GetMouseLocation()
+end
+
+-- remember where his finger is while aiming (drags/taps on the world,
+-- not on buttons - gameProcessed marks those, so the fire button is ignored)
+if MOBILE then
+    local function rememberTouch(input)
+        if input.UserInputType == Enum.UserInputType.Touch
+        and (input.UserInputState == Enum.UserInputState.Begin
+            or input.UserInputState == Enum.UserInputState.Change) then
+            TOUCH_POINT = Vector2.new(input.Position.X, input.Position.Y)
+        end
+    end
+
+    UserInputService.InputBegan:Connect(function(input, gameProcessed)
+        if not gameProcessed then rememberTouch(input) end
+    end)
+
+    UserInputService.InputChanged:Connect(function(input, gameProcessed)
+        if not gameProcessed then rememberTouch(input) end
+    end)
 end
 
 -- silent aim: bend the gun's own aim ray instead of faking the hit
@@ -1309,7 +1334,12 @@ do
                 if a2 == nil and Config.SilentAim and alive()
                 and math.random(1, 100) <= Config.SilentHitChance then
                     local cam = workspace.CurrentCamera
-                    local target = cam and findTarget(cam, Config.SilentPart, Config.SilentFov, Config.SilentFovSize, true,
+
+                    -- mobile: no radius at all, whoever sits closest to the
+                    -- last touch takes the shot (nearest finger wins a double peek)
+                    local useFov = Config.SilentFov and not MOBILE
+
+                    local target = cam and findTarget(cam, Config.SilentPart, useFov, Config.SilentFovSize, true,
                         aimScreenCenter())
 
                     if target then
@@ -1656,7 +1686,7 @@ local function aimStep(dt)
     end
 
     if #silentRings > 0 then
-        local showSilent = Config.SilentAim and Config.SilentFov
+        local showSilent = Config.SilentAim and Config.SilentFov and not MOBILE
         local center = showSilent and aimScreenCenter() or nil
         local base = math.clamp(tonumber(Config.SilentFovSize) or 150, 20, 600)
 
