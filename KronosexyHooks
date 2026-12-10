@@ -1142,8 +1142,18 @@ end)
 -- go
 --------------------------------------------------------------------------------
 
+local renderAccum = 0
+
 RunService.RenderStepped:Connect(function(dt)
     if not alive() then return end
+
+    -- phones: 30Hz esp refresh is half the cost and still smooth
+    if MOBILE then
+        renderAccum = renderAccum + dt
+        if renderAccum < 1 / 30 then return end
+        dt = renderAccum
+        renderAccum = 0
+    end
 
     local ok, err = pcall(render, dt)
     if not ok then
@@ -1385,8 +1395,8 @@ local function triggerStep()
     local cam = workspace.CurrentCamera
     if not cam then return end
 
-    local mouse = UserInputService:GetMouseLocation()
-    local ray = cam:ViewportPointToRay(mouse.X, mouse.Y, 0)
+    local aimPt = aimScreenCenter()
+    local ray = cam:ViewportPointToRay(aimPt.X, aimPt.Y, 0)
 
     local params = RaycastParams.new()
     params.FilterType = Enum.RaycastFilterType.Exclude
@@ -2163,8 +2173,6 @@ end
 -- home
 --------------------------------------------------------------------------------
 
-local TextService = game:GetService("TextService")
-
 local TITLE_SIZE = 24
 
 do
@@ -2212,6 +2220,9 @@ mk("UICorner", { CornerRadius = UDim.new(0, 10) }, wave)
 tint(wave)
 
 task.spawn(function()
+    -- the looping pulse re-composites a gradient every frame; phones skip it
+    if MOBILE then return end
+
     while wave.Parent do
         wave.Size = UDim2.fromOffset(hookW + 22, 40)
         wave.BackgroundTransparency = 1
@@ -2243,11 +2254,13 @@ mk("UIGradient", {
     }),
 }, chip)
 
--- slow breathing so it feels alive, not static
+-- slow breathing so it feels alive, not static (desktop only, phones stay static)
 local chipScale = mk("UIScale", { Scale = 1 }, chip)
-local pulse = TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
-TS:Create(chip, pulse, { BackgroundTransparency = 0.18 }):Play()
-TS:Create(chipScale, pulse, { Scale = 1.04 }):Play()
+if not MOBILE then
+    local pulse = TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
+    TS:Create(chip, pulse, { BackgroundTransparency = 0.18 }):Play()
+    TS:Create(chipScale, pulse, { Scale = 1.04 }):Play()
+end
 end
 
 local homeTitle = txt(homePage, 0, 56, PW, 30, "", TITLE_SIZE, C.text, true, "center")
