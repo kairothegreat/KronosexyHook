@@ -3568,13 +3568,11 @@ if MOBILE then
     end
 
     local toggleBtn = floatButton("K", 16)
-    local aimBtn, aimStroke = floatButton("AIM", 9)
 
     local btnX = math.max(viewport.X - BTN - 14, 0)
     local btnY = math.floor(viewport.Y * 0.5) - BTN - 8
 
     toggleBtn.Position = UDim2.fromOffset(btnX, btnY)
-    aimBtn.Position    = UDim2.fromOffset(btnX, math.min(btnY + BTN + 10, viewport.Y - BTN))
 
     local dragging = false
     local dragStart, dragBase
@@ -3602,7 +3600,6 @@ if MOBILE then
             local ny = math.clamp(dragBase.Y + delta.Y, 0, viewport.Y - BTN)
 
             toggleBtn.Position = UDim2.fromOffset(nx, ny)
-            aimBtn.Position    = UDim2.fromOffset(nx, math.min(ny + BTN + 10, viewport.Y - BTN))
         end
     end)
 
@@ -3621,47 +3618,9 @@ if MOBILE then
         panel.Visible = not panel.Visible
     end)
 
-    local function paintAimButton(on)
-        aimBtn.BackgroundColor3 = on and accent or C.panel
-        aimBtn.TextColor3      = on and C.panel or accent
-        aimStroke.Color        = on and accent or C.line
-    end
-
-    local aimPress = false
-
-    aimBtn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            aimPress = true
-
-            if Config.AimType == "Toggle" then
-                aimToggled = not aimToggled
-            else
-                aimHeld = true
-            end
-
-            paintAimButton(aimActive())
-        end
-    end)
-
-    -- global release: a finger that slides off the button still drops the aim
-    UserInputService.InputEnded:Connect(function(input)
-        if not aimPress then return end
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            aimPress = false
-
-            if Config.AimType ~= "Toggle" then aimHeld = false end
-            paintAimButton(aimActive())
-        end
-    end)
-
     table.insert(painters, function()
         toggleBtn.TextColor3 = accent
-        paintAimButton(aimActive())
     end)
-
-    paintAimButton(aimActive())
 end
 
 print(string.format("[KRONOSEXY HOOK v3.0] %s build loaded — %s to show/hide",
