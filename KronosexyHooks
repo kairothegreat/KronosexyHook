@@ -2136,6 +2136,10 @@ end
 local TextService = game:GetService("TextService")
 
 local TITLE_SIZE = 24
+
+do
+local TextService = game:GetService("TextService")
+
 local TITLE_TEXT = "Kronosexy Hook"
 local TITLE_PREFIX = "Kronosexy "
 
@@ -2214,6 +2218,7 @@ local chipScale = mk("UIScale", { Scale = 1 }, chip)
 local pulse = TweenInfo.new(2.6, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true)
 TS:Create(chip, pulse, { BackgroundTransparency = 0.18 }):Play()
 TS:Create(chipScale, pulse, { Scale = 1.04 }):Play()
+end
 
 local homeTitle = txt(homePage, 0, 56, PW, 30, "", TITLE_SIZE, C.text, true, "center")
 homeTitle.RichText = true
@@ -2221,6 +2226,7 @@ homeTitle.RichText = true
 rect(homePage, 0, 150, PW, 1, C.line)
 
 -- profile card
+do
 local profile = mk("Frame", {
     Position = UDim2.fromOffset(0, 164),
     Size = UDim2.fromOffset(PW, 94),
@@ -2287,6 +2293,7 @@ if LocalPlayer then
         end
     end)
 end
+end
 
 -- session uptime
 local sessionStart = os.clock()
@@ -2306,13 +2313,15 @@ local function formatUptime(seconds)
 end
 
 -- server info strip
-local placeLbl = txt(homePage, 0, 320, 250, 14, "", 9, C.dim)
-placeLbl.TextXAlignment = Enum.TextXAlignment.Left
-placeLbl.TextTruncate = Enum.TextTruncate.AtEnd
+local placeName = ((game.Name ~= "" and game.Name) or ("Place " .. tostring(game.PlaceId)))
+
+do
+    local placeLbl = txt(homePage, 0, 320, 250, 14, placeName, 9, C.dim)
+    placeLbl.TextXAlignment = Enum.TextXAlignment.Left
+    placeLbl.TextTruncate = Enum.TextTruncate.AtEnd
+end
 
 local serverLbl = txt(homePage, 250, 320, PW - 250, 14, "", 9, C.dim, false, "right")
-
-placeLbl.Text = (game.Name ~= "" and game.Name) or ("Place " .. tostring(game.PlaceId))
 
 local function statColumn(x, caption)
     txt(homePage, x, 276, 134, 10, caption, 8, C.dim, false, "center")
