@@ -36,7 +36,9 @@ end
 local DEVICE
 local MOBILE = false
 
-do
+print("[Kronosexy] loader start (r2)")
+
+local pickerBuilt, pickerErr = pcall(function()
     local PL_W, PL_H = 432, 250
     local ACCENT = Color3.fromRGB(139, 123, 255)
     local BG     = Color3.fromRGB(15, 15, 19)
@@ -75,7 +77,10 @@ do
         local okApi, hui = pcall(function() return gethui() end)
         if okApi and typeof(hui) == "Instance" then pickMount = hui end
     end
-    pickMount = pickMount or game:GetService("CoreGui")
+    if not pickMount then
+        local okCore, core = pcall(function() return game:GetService("CoreGui") end)
+        pickMount = okCore and core or nil
+    end
 
     -- drop anything left by a previous execution, picker included
     for _, parent in ipairs({ pickMount, game:GetService("CoreGui") }) do
@@ -96,6 +101,8 @@ do
     sh.DisplayOrder   = 9999
     sh.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
     sh.Parent         = pickMount
+
+    print("[Kronosexy] picker shown")
 
     local scrim = mk("TextButton", {
         Size = UDim2.fromScale(1, 1),
@@ -231,8 +238,22 @@ do
         btn.MouseLeave:Connect(function()
             if not item.active then item.paint("idle") end
         end)
-        btn.Activated:Connect(function()
+        -- touch can miss Activated on some mobile executors; three triggers, one guard
+        local fired = false
+
+        local function activate()
+            if fired then return end
+            fired = true
             choose(kind)
+        end
+
+        btn.Activated:Connect(activate)
+        btn.MouseButton1Click:Connect(activate)
+        btn.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.Touch
+            or input.UserInputType == Enum.UserInputType.MouseButton1 then
+                activate()
+            end
         end)
 
         items[kind] = item
@@ -282,7 +303,7 @@ do
     end
 
     -- safety net: never leave the thread hanging if the picker can't be clicked
-    task.delay(90, function()
+    task.delay(25, function()
         if DEVICE == nil and alive() then choose(preselect) end
     end)
 
@@ -290,6 +311,14 @@ do
     repeat task.wait(0.03) until DEVICE ~= nil or not alive()
 
     MOBILE = (DEVICE == "Mobile")
+end)
+
+if not pickerBuilt then
+    if not DEVICE then
+        DEVICE = (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled) and "Mobile" or "PC"
+    end
+    MOBILE = (DEVICE == "Mobile")
+    warn("[Kronosexy] picker failed (" .. tostring(pickerErr) .. ") — fell back to " .. DEVICE)
 end
 
 if not alive() then return end
